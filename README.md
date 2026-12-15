@@ -8,7 +8,7 @@ Pine Script v6 trading strategies and indicators for TradingView, built around E
 |------|------|-------------|
 | `2050EMA.pine` | Strategy | Weekly EMA 20/50 cross with Bollinger Bands and long/short/both direction filter |
 | `2050EMA-indicator.pine` | Indicator | Weekly EMA 20/50 cross overlay with Bollinger Bands and crossover alerts |
-| `50-200SMA-MACD.pine` | Indicator | 50/200 SMA trend filter with MACD histogram confirmation |
+| `20-200SMA-MACD.pine` | Indicator | 20/200 SMA trend filter with MACD histogram confirmation |
 | `DayTrades/5M-4Hscalping.pine` | Indicator | 5M/4H scalping overlay: first 4-hour range of the NY day, failed-breakout trap signals |
 
 ## Quick Start (TradingView)
@@ -35,27 +35,27 @@ Pine Script v6 trading strategies and indicators for TradingView, built around E
 - Bullish/bearish crossover shapes and alerts
 - Bollinger Bands background coloring
 
-### 50-200SMA-MACD
-- Plots the **50 SMA** and **200 SMA** with trend-based bar coloring
-- **Long signal**: `close > 50 SMA`, `close > 200 SMA`, `50 SMA > 200 SMA` by **0.15%**, and **MACD histogram > 0**
+### 20-200SMA-MACD
+- Plots the **20 SMA** and **200 SMA** with trend-based bar coloring
+- **Long signal**: `close > 20 SMA`, `close > 200 SMA`, `20 SMA > 200 SMA` by **0.15%**, and **MACD histogram > 0**
 - **Short signal**: the exact opposite conditions
-- Real-time info table shows `Close vs 50`, `Close vs 200`, `MACD Hist`, and `50 vs 200` differentials
+- Real-time info table shows `Close vs 20`, `Close vs 200`, `MACD Hist`, and `20 vs 200` differentials
 - Long/short signal arrows and alert conditions included
 
 ### DayTrades/5M-4Hscalping
 - Same 5M/4H failed-breakout logic as above
-- Added configurable **50 SMA** and **200 SMA** overlays for trend reference
+- Added configurable **20 SMA** and **200 SMA** overlays for trend reference
 - Toggle each SMA on/off and adjust length in the "SMAs" input group
 
 ## Recent Changes
 
-- Refactored `50-200SMA-MACD.pine` to a pure 50/200 SMA + MACD histogram strategy:
-  - Removed the 20 SMA and all related inputs/plots/bar-color logic
-  - Long entry requires `close > 50 SMA`, `close > 200 SMA`, `50 SMA > 200 SMA` by 0.15%, and `MACD hist > 0`
+- Refactored `20-200SMA-MACD.pine` to a pure 20/200 SMA + MACD histogram strategy:
+  - Removed the 50 SMA and all related inputs/plots/bar-color logic
+  - Long entry requires `close > 20 SMA`, `close > 200 SMA`, `20 SMA > 200 SMA` by 0.15%, and `MACD hist > 0`
   - Short entry uses the inverse conditions
-  - Info table now displays `Close vs 50`, `Close vs 200`, `MACD Hist`, and `50 vs 200`
+  - Info table now displays `Close vs 20`, `Close vs 200`, `MACD Hist`, and `20 vs 200`
   - Removed dead code (`sma_diff`, duplicated `macd_diff`) and fixed alert messages
-- Added 50 SMA and 200 SMA plots to `DayTrades/5M-4Hscalping.pine`
+- Added 20 SMA and 200 SMA plots to `DayTrades/5M-4Hscalping.pine`
 - Removed legacy `20-50SMA-MACD.pine` and `qullamaggie_breakout_setup1.pine`
 
 ## Video Walkthrough
