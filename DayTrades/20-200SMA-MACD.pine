@@ -52,6 +52,24 @@ show_arrows = input.bool(true, 'Signal Arrows', group = 'Display')
 show_barcolor = input.bool(true, 'Bar Color', group = 'Display')
 show_table = input.bool(true, 'Info Table', group = 'Display')
 
+// ── Session Volume Profile ──────────────────────────────────
+show_svp = input.bool(true, 'Show Volume Profile Rows', group = 'Session Volume Profile')
+show_svp_vah_val = input.bool(true, 'Display VAH/VAL', group = 'Session Volume Profile')
+show_svp_poc = input.bool(true, 'Display POC', group = 'Session Volume Profile')
+
+svp_num_rows = input.int(24, 'Profile Number of Rows', minval = 10, maxval = 500, group = 'Session Volume Profile')
+svp_max_width = input.int(80, 'Profile Width %', maxval = 500, minval = 10, step = 10, group = 'Session Volume Profile')
+svp_row_height_pct = input.int(68, 'Height % per Row', minval = 1, maxval = 100, group = 'Session Volume Profile')
+svp_value_area = input.int(40, 'Value Area (%)', minval = 1, maxval = 100, group = 'Session Volume Profile')
+
+svp_profile_color = input.color(#5d606b77, 'Volume Profile', group = 'Session Volume Profile')
+svp_va_color = input.color(#787b8677, 'Value Area Highlight', group = 'Session Volume Profile')
+svp_poc_color = input.color(color.yellow, 'POC (Point of Control)', group = 'Session Volume Profile')
+svp_vah_color = input.color(color.blue, 'VAH (Value Area High)', group = 'Session Volume Profile')
+svp_val_color = input.color(color.blue, 'VAL (Value Area Low)', group = 'Session Volume Profile')
+
+svp_timezone = input.string('Australia/Sydney', 'Timezone', options = ['Australia/Sydney', 'Etc/GMT-10'], group = 'Session Volume Profile')
+
 
 // ═══════════════════════════════════════════════════════════
 // CALCULATIONS
@@ -80,6 +98,194 @@ float trendilo_avpch = ta.alma(trendilo_pch, trendilo_len, trendilo_offset, tren
 int trendilo_blength = trendilo_cblen ? trendilo_blen : trendilo_len
 float trendilo_rms = trendilo_bmult * math.sqrt(math.sum(trendilo_avpch * trendilo_avpch, trendilo_blength) / trendilo_blength)
 int trendilo_cdir = trendilo_avpch > trendilo_rms ? 1 : trendilo_avpch < -trendilo_rms ? -1 : 0
+
+// ═══════════════════════════════════════════════════════════
+// SESSION VOLUME PROFILE
+// ═══════════════════════════════════════════════════════════
+
+svp_maxIndex(float[] a) =>
+    if a.size() == 0
+        na
+    else
+        float max = a.first()
+        int maxIndex = 0
+        for [i, v] in a
+            if v > max
+                max := v
+                maxIndex := i
+        maxIndex
+
+type svp_PriceBar
+    float highPrice
+    float lowPrice
+    float volumeData = 1
+
+type svp_VolumeProfileEngine
+    svp_PriceBar[] historicalBars
+    float minProfilePrice
+    float maxProfilePrice
+    float priceStepSize
+    polyline profileHistogram
+    polyline valueAreaHistogram
+    line pocLevelLine
+    line vahLevelLine
+    line valLevelLine
+    label pocLevelLabel
+    label vahLevelLabel
+    label valLevelLabel
+
+method svp_initialize(svp_VolumeProfileEngine this) =>
+    this.historicalBars := array.new<svp_PriceBar>()
+    this
+
+method svp_calculatePriceBucket(svp_VolumeProfileEngine this, float price) =>
+    math.min(math.floor((price - this.minProfilePrice) / this.priceStepSize), svp_num_rows - 1)
+
+method svp_getBucketCenterPrice(svp_VolumeProfileEngine this, int bucketIndex) =>
+    (bucketIndex + 0.5) * this.priceStepSize + this.minProfilePrice
+
+method svp_storePriceBar(svp_VolumeProfileEngine this, svp_PriceBar barData) =>
+    this.historicalBars.push(barData)
+    this.minProfilePrice := na(this.minProfilePrice) ? barData.lowPrice : math.min(this.minProfilePrice, barData.lowPrice)
+    this.maxProfilePrice := na(this.maxProfilePrice) ? barData.highPrice : math.max(this.maxProfilePrice, barData.highPrice)
+    this.priceStepSize := (this.maxProfilePrice - this.minProfilePrice) / svp_num_rows
+
+method svp_createHistogramPolyline(svp_VolumeProfileEngine this, int[] barPositions, int profileStartBar, float stepSize, float barHeight, color histogramColor) =>
+    polylinePoints = array.new<chart.point>()
+    heightGap = (stepSize - barHeight) / 2
+    for [index, barPosition] in barPositions
+        if barPosition > profileStartBar
+            bottomPrice = index * stepSize + heightGap + this.minProfilePrice
+            topPrice = bottomPrice + barHeight
+            polylinePoints.push(chart.point.from_index(index = profileStartBar, price = bottomPrice))
+            polylinePoints.push(chart.point.from_index(index = barPosition, price = bottomPrice))
+            polylinePoints.push(chart.point.from_index(index = barPosition, price = topPrice))
+            polylinePoints.push(chart.point.from_index(index = profileStartBar, price = topPrice))
+    polyline.new(polylinePoints, closed = true, line_color = histogramColor, fill_color = histogramColor)
+
+method svp_processAndRender(svp_VolumeProfileEngine this, int profileStartBar, int profileEndBar) =>
+    if this.historicalBars.size() > 0 and profileEndBar > profileStartBar
+        volumeDistribution = array.new_float(svp_num_rows, 0)
+        for priceBar in this.historicalBars
+            startBucket = this.svp_calculatePriceBucket(priceBar.lowPrice)
+            endBucket = this.svp_calculatePriceBucket(priceBar.highPrice)
+            bucketsSpanned = endBucket - startBucket + 1
+            volumePerBucket = priceBar.volumeData / bucketsSpanned
+            for bucketIndex = startBucket to endBucket
+                volumeDistribution.set(bucketIndex, volumeDistribution.get(bucketIndex) + volumePerBucket)
+
+        maxVolumeInProfile = volumeDistribution.max()
+        if maxVolumeInProfile > 0
+            profileBarLength = profileEndBar - profileStartBar
+            maxHistogramWidth = math.round(profileBarLength * svp_max_width / 100)
+
+            histogramPositions = array.new_int()
+            valueAreaPositions = array.new_int()
+
+            pocBucketIndex = svp_maxIndex(volumeDistribution)
+            totalProfileVolume = volumeDistribution.sum()
+            valueAreaThreshold = totalProfileVolume * svp_value_area / 100
+            currentValueAreaVolume = volumeDistribution.get(pocBucketIndex)
+            valueAreaHighBucket = pocBucketIndex
+            valueAreaLowBucket = pocBucketIndex
+
+            while currentValueAreaVolume < valueAreaThreshold
+                canExpandUp = valueAreaHighBucket < svp_num_rows - 1
+                canExpandDown = valueAreaLowBucket > 0
+
+                if not canExpandUp and not canExpandDown
+                    break
+
+                volumeAbove = canExpandUp ? volumeDistribution.get(valueAreaHighBucket + 1) : 0
+                volumeBelow = canExpandDown ? volumeDistribution.get(valueAreaLowBucket - 1) : 0
+
+                if volumeAbove >= volumeBelow and canExpandUp
+                    currentValueAreaVolume += volumeAbove
+                    valueAreaHighBucket += 1
+                else if canExpandDown
+                    currentValueAreaVolume += volumeBelow
+                    valueAreaLowBucket -= 1
+                else
+                    break
+
+            for [bucketIndex, volumeAmount] in volumeDistribution
+                barWidth = math.round(volumeAmount / maxVolumeInProfile * maxHistogramWidth)
+                barEndPosition = profileStartBar + barWidth
+                histogramPositions.push(barEndPosition)
+
+                isInValueArea = bucketIndex >= valueAreaLowBucket and bucketIndex <= valueAreaHighBucket
+                valueAreaPositions.push(isInValueArea ? barEndPosition : profileStartBar)
+
+            rowHeight = svp_row_height_pct / 100 * this.priceStepSize
+
+            if show_svp
+                if not na(this.profileHistogram)
+                    this.profileHistogram.delete()
+                this.profileHistogram := this.svp_createHistogramPolyline(histogramPositions, profileStartBar, this.priceStepSize, rowHeight, svp_profile_color)
+
+                if not na(this.valueAreaHistogram)
+                    this.valueAreaHistogram.delete()
+                this.valueAreaHistogram := this.svp_createHistogramPolyline(valueAreaPositions, profileStartBar, this.priceStepSize, rowHeight, svp_va_color)
+
+            if show_svp_poc
+                if not na(this.pocLevelLine)
+                    this.pocLevelLine.delete()
+                if not na(this.pocLevelLabel)
+                    this.pocLevelLabel.delete()
+                pocPrice = this.svp_getBucketCenterPrice(pocBucketIndex)
+                this.pocLevelLine := line.new(x1 = profileStartBar, y1 = pocPrice, x2 = profileEndBar, y2 = pocPrice, color = svp_poc_color, width = 2)
+                this.pocLevelLabel := label.new(x = profileStartBar, y = pocPrice, text = "POC", xloc = xloc.bar_index, yloc = yloc.price, color = color.new(color.white, 100), textcolor = svp_poc_color, style = label.style_label_right, size = size.small)
+
+            if show_svp_vah_val
+                if not na(this.vahLevelLine)
+                    this.vahLevelLine.delete()
+                if not na(this.valLevelLine)
+                    this.valLevelLine.delete()
+                if not na(this.vahLevelLabel)
+                    this.vahLevelLabel.delete()
+                if not na(this.valLevelLabel)
+                    this.valLevelLabel.delete()
+
+                valueAreaHighPrice = this.svp_getBucketCenterPrice(valueAreaHighBucket)
+                valueAreaLowPrice = this.svp_getBucketCenterPrice(valueAreaLowBucket)
+
+                this.vahLevelLine := line.new(x1 = profileStartBar, y1 = valueAreaHighPrice, x2 = profileEndBar, y2 = valueAreaHighPrice, color = svp_vah_color, width = 1)
+                this.valLevelLine := line.new(x1 = profileStartBar, y1 = valueAreaLowPrice, x2 = profileEndBar, y2 = valueAreaLowPrice, color = svp_val_color, width = 1)
+
+                this.vahLevelLabel := label.new(x = profileStartBar, y = valueAreaHighPrice, text = "VAH", xloc = xloc.bar_index, yloc = yloc.price, color = color.new(color.white, 100), textcolor = svp_vah_color, style = label.style_label_right, size = size.small)
+                this.valLevelLabel := label.new(x = profileStartBar, y = valueAreaLowPrice, text = "VAL", xloc = xloc.bar_index, yloc = yloc.price, color = color.new(color.white, 100), textcolor = svp_val_color, style = label.style_label_right, size = size.small)
+
+var svp_VolumeProfileEngine svp_profileEngine = svp_VolumeProfileEngine.new().svp_initialize()
+var int svp_currentProfileStart = na
+var int svp_currentProfileEnd = na
+
+int svp_hr = hour(time, svp_timezone)
+int svp_min = minute(time, svp_timezone)
+int svp_dow = dayofweek(time, svp_timezone)
+bool svp_is_weekday_now = svp_dow >= dayofweek.monday and svp_dow <= dayofweek.friday
+
+int svp_minutesFromMidnight = svp_hr * 60 + svp_min
+int svp_4hWindowStart = int(math.floor(svp_minutesFromMidnight / 240.0) * 240)
+int svp_minutesFromMidnightPrev = svp_hr[1] * 60 + svp_min[1]
+int svp_4hWindowStartPrev = int(math.floor(svp_minutesFromMidnightPrev / 240.0) * 240)
+bool svp_new_session = svp_is_weekday_now and svp_4hWindowStart != svp_4hWindowStartPrev
+
+if svp_new_session and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart) and not na(svp_currentProfileEnd)
+    svp_profileEngine.svp_processAndRender(svp_currentProfileStart, svp_currentProfileEnd)
+    svp_profileEngine := svp_VolumeProfileEngine.new().svp_initialize()
+    svp_currentProfileStart := bar_index
+
+if na(svp_currentProfileStart)
+    svp_currentProfileStart := bar_index
+
+if svp_is_weekday_now
+    svp_PriceBar svp_currentBar = svp_PriceBar.new(high, low, nz(volume, 100))
+    svp_profileEngine.svp_storePriceBar(svp_currentBar)
+    svp_currentProfileEnd := bar_index
+
+if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart)
+    svp_profileEngine.svp_processAndRender(svp_currentProfileStart, bar_index)
+
 
 // ═══════════════════════════════════════════════════════════
 // ENTRY LOGIC
