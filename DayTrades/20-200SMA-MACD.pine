@@ -261,14 +261,12 @@ var int svp_currentProfileEnd = na
 
 int svp_hr = hour(time, svp_timezone)
 int svp_min = minute(time, svp_timezone)
-int svp_dow = dayofweek(time, svp_timezone)
-bool svp_is_weekday_now = svp_dow >= dayofweek.monday and svp_dow <= dayofweek.friday
 
 int svp_minutesFromMidnight = svp_hr * 60 + svp_min
 int svp_4hWindowStart = int(math.floor(svp_minutesFromMidnight / 240.0) * 240)
 int svp_minutesFromMidnightPrev = svp_hr[1] * 60 + svp_min[1]
 int svp_4hWindowStartPrev = int(math.floor(svp_minutesFromMidnightPrev / 240.0) * 240)
-bool svp_new_session = svp_is_weekday_now and svp_4hWindowStart != svp_4hWindowStartPrev
+bool svp_new_session = svp_4hWindowStart != svp_4hWindowStartPrev
 
 if svp_new_session and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart) and not na(svp_currentProfileEnd)
     svp_profileEngine.svp_processAndRender(svp_currentProfileStart, svp_currentProfileEnd)
@@ -278,10 +276,9 @@ if svp_new_session and not na(svp_profileEngine.minProfilePrice) and not na(svp_
 if na(svp_currentProfileStart)
     svp_currentProfileStart := bar_index
 
-if svp_is_weekday_now
-    svp_PriceBar svp_currentBar = svp_PriceBar.new(high, low, nz(volume, 100))
-    svp_profileEngine.svp_storePriceBar(svp_currentBar)
-    svp_currentProfileEnd := bar_index
+svp_PriceBar svp_currentBar = svp_PriceBar.new(high, low, nz(volume, 100))
+svp_profileEngine.svp_storePriceBar(svp_currentBar)
+svp_currentProfileEnd := bar_index
 
 if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart)
     svp_profileEngine.svp_processAndRender(svp_currentProfileStart, bar_index)
