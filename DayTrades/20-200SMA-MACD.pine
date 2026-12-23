@@ -33,6 +33,17 @@ int sigLenInput = input.int(9, 'Signal length', 1, group = 'MACD')
 string oscTypeInput = input.string('EMA', 'Oscillator MA type', ['EMA', 'SMA'], group = 'MACD')
 string sigTypeInput = input.string('EMA', 'Signal MA type', ['EMA', 'SMA'], group = 'MACD')
 
+// ── Trendilo (P4) ─────────────────────────────────────────────
+use_trendilo = input.bool(true, 'Use Trendilo P4 filter', group = 'Trendilo (P4)')
+trendilo_src = input.source(close, 'Source', group = 'Trendilo (P4)')
+trendilo_smooth = input.int(1, 'Smoothing', minval = 1, group = 'Trendilo (P4)')
+trendilo_len = input.int(50, 'Lookback', minval = 1, group = 'Trendilo (P4)')
+trendilo_offset = input.float(0.85, 'ALMA Offset', step = 0.01, group = 'Trendilo (P4)')
+trendilo_sigma = input.int(6, 'ALMA Sigma', minval = 0, group = 'Trendilo (P4)')
+trendilo_bmult = input.float(1.0, 'Band Multiplier', group = 'Trendilo (P4)')
+trendilo_cblen = input.bool(false, 'Custom Band Length? (Else same as Lookback)', group = 'Trendilo (P4)')
+trendilo_blen = input.int(20, 'Custom Band Length', group = 'Trendilo (P4)')
+
 // ── Display ──────────────────────────────────────────────────
 show_slow_sma = input.bool(true, 'Show 20 SMA', group = 'Display')
 show_long_sma = input.bool(true, 'Show 200 SMA', group = 'Display')
@@ -80,6 +91,13 @@ float maSlow = ma(sourceInput, slowLenInput, oscTypeInput)
 float macd = maFast - maSlow
 float signal = ma(macd, sigLenInput, sigTypeInput)
 float hist = macd - signal
+
+// Trendilo (P4) directional filter
+float trendilo_pch = ta.change(trendilo_src, trendilo_smooth) / trendilo_src * 100
+float trendilo_avpch = ta.alma(trendilo_pch, trendilo_len, trendilo_offset, trendilo_sigma)
+int trendilo_blength = trendilo_cblen ? trendilo_blen : trendilo_len
+float trendilo_rms = trendilo_bmult * math.sqrt(math.sum(trendilo_avpch * trendilo_avpch, trendilo_blength) / trendilo_blength)
+int trendilo_cdir = trendilo_avpch > trendilo_rms ? 1 : trendilo_avpch < -trendilo_rms ? -1 : 0
 
 // ═══════════════════════════════════════════════════════════
 // SESSION VOLUME PROFILE
@@ -282,12 +300,16 @@ p1_short = close < sma200
 p2_long = sma20 > sma200 * 1.001
 p2_short = sma20 < sma200 * 0.99
 
-// P3 — MACD line and signal aligned with the zero line.
-p3_long = signal > 0 and macd > signal
-p3_short = signal < 0 and macd < signal
+// P3 — MACD histogram positive/negative.
+p3_long = hist > 0
+p3_short = hist < 0
 
-long_setup = p0_long and p1_long and p2_long and p3_long
-short_setup = p0_short and p1_short and p2_short and p3_short
+// P4 — Trendilo directional confirmation.
+p4_long = not use_trendilo or trendilo_cdir == 1
+p4_short = not use_trendilo or trendilo_cdir == -1
+
+long_setup = p0_long and p1_long and p2_long and p3_long and p4_long
+short_setup = p0_short and p1_short and p2_short and p3_short and p4_short
 
 long_signal = long_setup
 short_signal = short_setup
@@ -341,7 +363,7 @@ alertcondition(long_signal or short_signal, title = 'SMA+MACD Any', message = '2
 // INFO TABLE  (bottom-right)
 // ═══════════════════════════════════════════════════════════
 
-var table info = table.new(position.bottom_right, 2, 6,
+var table info = table.new(position.bottom_right, 2, 7,
      bgcolor = color.new(TABLE_BG_C, 30),
      frame_width = 0)
 
@@ -358,9 +380,9 @@ if barstate.islast and show_table
     table.cell(info, 1, 2, str.tostring(close - sma200, format.mintick),
                text_color = close >= sma200 ? LONG_C : SHORT_C, text_size = size.auto)
 
-    table.cell(info, 0, 3, 'MACD Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 3, str.tostring(signal, format.mintick),
-               text_color = signal >= 0 ? LONG_C : SHORT_C, text_size = size.auto)
+    table.cell(info, 0, 3, 'MACD Hist', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 3, str.tostring(hist, format.mintick),
+               text_color = hist >= 0 ? LONG_C : SHORT_C, text_size = size.auto)
 
     table.cell(info, 0, 4, 'MACD vs Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
     table.cell(info, 1, 4, str.tostring(macd - signal, format.mintick),
@@ -369,3 +391,7 @@ if barstate.islast and show_table
     table.cell(info, 0, 5, '20 vs 200', text_color = TABLE_TEXT_C, text_size = size.auto)
     table.cell(info, 1, 5, str.tostring((sma20 - sma200) / sma200 * 100, format.mintick) + '%',
                text_color = sma20 >= sma200 ? LONG_C : SHORT_C, text_size = size.auto)
+
+    table.cell(info, 0, 6, 'Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 6, use_trendilo ? (trendilo_cdir == 1 ? 'LONG' : trendilo_cdir == -1 ? 'SHORT' : '—') : 'OFF',
+               text_color = use_trendilo ? (trendilo_cdir == 1 ? LONG_C : trendilo_cdir == -1 ? SHORT_C : NEUTRAL_C) : TABLE_TEXT_C, text_size = size.auto)
