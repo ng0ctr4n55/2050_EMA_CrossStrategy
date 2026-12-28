@@ -4,7 +4,7 @@
 //Viewers are encouraged to consult qualified professionals before making decisions based on the material presented. While every effort is made to ensure accuracy, the creator makes no guarantees regarding completeness, reliability, or applicability to individual circumstances.
 
 //@version=6
-indicator('200 SMA + MACD', overlay = true)
+indicator('50/200 SMA + MACD', overlay = true)
 
 // ═══════════════════════════════════════════════════════════
 // COLOR CONSTANTS
@@ -13,6 +13,7 @@ const color LONG_C = #22c55e   // bullish / up-trend
 const color SHORT_C = #ef4444   // bearish / down-trend
 const color NEUTRAL_C = color.gray
 const color LONG_TERM_SMA_C = color.red // 200 SMA
+const color MID_TERM_SMA_C = #f59e0b // 50 SMA
 const color TABLE_BG_C = #0f172a   // info table background
 const color TABLE_TEXT_C = color.gray // info table labels
 
@@ -21,6 +22,7 @@ const color TABLE_TEXT_C = color.gray // info table labels
 // ═══════════════════════════════════════════════════════════
 
 // ── Moving Averages ─────────────────────────────────────────
+sma_mid_len = input.int(50, 'Mid SMA Length', minval = 1, group = 'Moving Averages')
 sma_long_len = input.int(200, 'Long SMA Length', minval = 1, group = 'Moving Averages')
 
 // ── MACD ────────────────────────────────────────────────────
@@ -43,6 +45,7 @@ trendilo_cblen = input.bool(false, 'Custom Band Length? (Else same as Lookback)'
 trendilo_blen = input.int(20, 'Custom Band Length', group = 'Trendilo (P4)')
 
 // ── Display ──────────────────────────────────────────────────
+show_mid_sma = input.bool(true, 'Show 50 SMA', group = 'Display')
 show_long_sma = input.bool(true, 'Show 200 SMA', group = 'Display')
 show_bg = input.bool(true, 'Trend Background', group = 'Display')
 show_arrows = input.bool(true, 'Signal Arrows', group = 'Display')
@@ -72,7 +75,8 @@ svp_timezone = input.string('Australia/Sydney', 'Timezone', options = ['Australi
 // CALCULATIONS
 // ═══════════════════════════════════════════════════════════
 
-// Simple Moving Average (SMA).
+// Simple Moving Averages (SMA).
+sma50 = ta.sma(close, sma_mid_len)
 sma200 = ta.sma(close, sma_long_len)
 
 // @function    Calculates an EMA or SMA of a `source` series.
@@ -285,8 +289,8 @@ if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_
 // ═══════════════════════════════════════════════════════════
 
 // P1 — Price above/below 200 SMA.
-p1_long = close > sma200
-p1_short = close < sma200
+p1_long = close > sma200 and close > sma50
+p1_short = close < sma200 and close < sma50
 
 // P3 — MACD histogram positive/negative.
 p3_long = hist > 0
@@ -319,6 +323,7 @@ bar_color = close > sma200 ? color.new(LONG_C, 0)
 barcolor(show_barcolor ? bar_color : na, title = 'SMA Bar Color')
 
 // Moving averages: clean, thin lines.
+plot(show_mid_sma ? sma50 : na, title = '50 SMA', color = color.new(MID_TERM_SMA_C, 0), linewidth = 2)
 plot(show_long_sma ? sma200 : na, title = '200 SMA', color = color.new(LONG_TERM_SMA_C, 0), linewidth = 3)
 
 // Signal arrows with text labels on the triggering candle.
@@ -349,7 +354,7 @@ alertcondition(long_signal or short_signal, title = 'SMA+MACD Any', message = '2
 // INFO TABLE  (bottom-right)
 // ═══════════════════════════════════════════════════════════
 
-var table info = table.new(position.bottom_right, 2, 5,
+var table info = table.new(position.bottom_right, 2, 6,
      bgcolor = color.new(TABLE_BG_C, 30),
      frame_width = 0)
 
@@ -373,3 +378,7 @@ if barstate.islast and show_table
     table.cell(info, 0, 4, 'Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
     table.cell(info, 1, 4, use_trendilo ? (trendilo_cdir == 1 ? 'LONG' : trendilo_cdir == -1 ? 'SHORT' : '—') : 'OFF',
                text_color = use_trendilo ? (trendilo_cdir == 1 ? LONG_C : trendilo_cdir == -1 ? SHORT_C : NEUTRAL_C) : TABLE_TEXT_C, text_size = size.auto)
+
+    table.cell(info, 0, 5, 'Close vs 50', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 5, str.tostring(close - sma50, format.mintick),
+               text_color = close >= sma50 ? LONG_C : SHORT_C, text_size = size.auto)
