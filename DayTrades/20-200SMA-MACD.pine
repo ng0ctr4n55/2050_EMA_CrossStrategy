@@ -4,7 +4,7 @@
 //Viewers are encouraged to consult qualified professionals before making decisions based on the material presented. While every effort is made to ensure accuracy, the creator makes no guarantees regarding completeness, reliability, or applicability to individual circumstances.
 
 //@version=6
-indicator('20/200 SMA Cross + MACD', overlay = true)
+indicator('200 SMA + MACD', overlay = true)
 
 // ═══════════════════════════════════════════════════════════
 // COLOR CONSTANTS
@@ -12,7 +12,6 @@ indicator('20/200 SMA Cross + MACD', overlay = true)
 const color LONG_C = #22c55e   // bullish / up-trend
 const color SHORT_C = #ef4444   // bearish / down-trend
 const color NEUTRAL_C = color.gray
-const color SLOW_SMA_C = #ffea00   // 20 SMA
 const color LONG_TERM_SMA_C = color.red // 200 SMA
 const color TABLE_BG_C = #0f172a   // info table background
 const color TABLE_TEXT_C = color.gray // info table labels
@@ -22,7 +21,6 @@ const color TABLE_TEXT_C = color.gray // info table labels
 // ═══════════════════════════════════════════════════════════
 
 // ── Moving Averages ─────────────────────────────────────────
-sma_slow_len = input.int(20, 'Slow SMA Length', minval = 1, group = 'Moving Averages')
 sma_long_len = input.int(200, 'Long SMA Length', minval = 1, group = 'Moving Averages')
 
 // ── MACD ────────────────────────────────────────────────────
@@ -45,7 +43,6 @@ trendilo_cblen = input.bool(false, 'Custom Band Length? (Else same as Lookback)'
 trendilo_blen = input.int(20, 'Custom Band Length', group = 'Trendilo (P4)')
 
 // ── Display ──────────────────────────────────────────────────
-show_slow_sma = input.bool(true, 'Show 20 SMA', group = 'Display')
 show_long_sma = input.bool(true, 'Show 200 SMA', group = 'Display')
 show_bg = input.bool(true, 'Trend Background', group = 'Display')
 show_arrows = input.bool(true, 'Signal Arrows', group = 'Display')
@@ -76,7 +73,6 @@ svp_timezone = input.string('Australia/Sydney', 'Timezone', options = ['Australi
 // ═══════════════════════════════════════════════════════════
 
 // Simple Moving Average (SMA).
-sma20 = ta.sma(close, sma_slow_len)
 sma200 = ta.sma(close, sma_long_len)
 
 // @function    Calculates an EMA or SMA of a `source` series.
@@ -288,17 +284,9 @@ if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_
 // ENTRY LOGIC
 // ═══════════════════════════════════════════════════════════
 
-// P0 — Price above/below 20 SMA.
-p0_long = close > sma20
-p0_short = close < sma20
-
 // P1 — Price above/below 200 SMA.
 p1_long = close > sma200
 p1_short = close < sma200
-
-// P2 — 20 SMA above/below 200 SMA by 0.15%.
-p2_long = sma20 > sma200 * 1.001
-p2_short = sma20 < sma200 * 0.99
 
 // P3 — MACD histogram positive/negative.
 p3_long = hist > 0
@@ -308,8 +296,8 @@ p3_short = hist < 0
 p4_long = not use_trendilo or trendilo_cdir == 1
 p4_short = not use_trendilo or trendilo_cdir == -1
 
-long_setup = p0_long and p1_long and p2_long and p3_long and p4_long
-short_setup = p0_short and p1_short and p2_short and p3_short and p4_short
+long_setup = p1_long and p3_long and p4_long
+short_setup = p1_short and p3_short and p4_short
 
 long_signal = long_setup
 short_signal = short_setup
@@ -324,15 +312,13 @@ bg_color = long_setup ? color.new(LONG_C, 92)
          : na
 bgcolor(show_bg ? bg_color : na, title = 'Trend Background')
 
-// Bar coloring based on price vs 20/200 SMAs.
-// Strong trend: price is on the same side of both SMAs as the SMA ordering.
-bar_color = close > sma20 and sma20 > sma200 ? color.new(LONG_C, 0)
-          : close < sma20 and sma20 < sma200 ? color.new(SHORT_C, 0)
+// Bar coloring based on price vs 200 SMA.
+bar_color = close > sma200 ? color.new(LONG_C, 0)
+          : close < sma200 ? color.new(SHORT_C, 0)
           : color.new(NEUTRAL_C, 0)
 barcolor(show_barcolor ? bar_color : na, title = 'SMA Bar Color')
 
 // Moving averages: clean, thin lines.
-plot(show_slow_sma ? sma20 : na, title = '20 SMA', color = color.new(SLOW_SMA_C, 0), linewidth = 3)
 plot(show_long_sma ? sma200 : na, title = '200 SMA', color = color.new(LONG_TERM_SMA_C, 0), linewidth = 3)
 
 // Signal arrows with text labels on the triggering candle.
@@ -355,15 +341,15 @@ plotshape(short_signal and show_arrows, title = 'Short Signal',
 // 'Signal Arrows' display toggle — users can mute the arrows but still
 // receive alerts.
 
-alertcondition(long_signal, title = 'SMA+MACD Long', message = '20/200 SMA Cross + MACD — LONG signal on {{ticker}} ({{interval}})')
-alertcondition(short_signal, title = 'SMA+MACD Short', message = '20/200 SMA Cross + MACD — SHORT signal on {{ticker}} ({{interval}})')
-alertcondition(long_signal or short_signal, title = 'SMA+MACD Any', message = '20/200 SMA Cross + MACD — signal on {{ticker}} ({{interval}})')
+alertcondition(long_signal, title = 'SMA+MACD Long', message = '200 SMA + MACD — LONG signal on {{ticker}} ({{interval}})')
+alertcondition(short_signal, title = 'SMA+MACD Short', message = '200 SMA + MACD — SHORT signal on {{ticker}} ({{interval}})')
+alertcondition(long_signal or short_signal, title = 'SMA+MACD Any', message = '200 SMA + MACD — signal on {{ticker}} ({{interval}})')
 
 // ═══════════════════════════════════════════════════════════
 // INFO TABLE  (bottom-right)
 // ═══════════════════════════════════════════════════════════
 
-var table info = table.new(position.bottom_right, 2, 7,
+var table info = table.new(position.bottom_right, 2, 5,
      bgcolor = color.new(TABLE_BG_C, 30),
      frame_width = 0)
 
@@ -372,26 +358,18 @@ if barstate.islast and show_table
     table.cell(info, 1, 0, long_setup ? 'LONG' : short_setup ? 'SHORT' : '—',
                text_color = long_setup ? LONG_C : short_setup ? SHORT_C : NEUTRAL_C, text_size = size.auto)
 
-    table.cell(info, 0, 1, 'Close vs 20', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 1, str.tostring(close - sma20, format.mintick),
-               text_color = close >= sma20 ? LONG_C : SHORT_C, text_size = size.auto)
-
-    table.cell(info, 0, 2, 'Close vs 200', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 2, str.tostring(close - sma200, format.mintick),
+    table.cell(info, 0, 1, 'Close vs 200', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 1, str.tostring(close - sma200, format.mintick),
                text_color = close >= sma200 ? LONG_C : SHORT_C, text_size = size.auto)
 
-    table.cell(info, 0, 3, 'MACD Hist', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 3, str.tostring(hist, format.mintick),
+    table.cell(info, 0, 2, 'MACD Hist', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 2, str.tostring(hist, format.mintick),
                text_color = hist >= 0 ? LONG_C : SHORT_C, text_size = size.auto)
 
-    table.cell(info, 0, 4, 'MACD vs Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 4, str.tostring(macd - signal, format.mintick),
+    table.cell(info, 0, 3, 'MACD vs Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 3, str.tostring(macd - signal, format.mintick),
                text_color = macd >= signal ? LONG_C : SHORT_C, text_size = size.auto)
 
-    table.cell(info, 0, 5, '20 vs 200', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 5, str.tostring((sma20 - sma200) / sma200 * 100, format.mintick) + '%',
-               text_color = sma20 >= sma200 ? LONG_C : SHORT_C, text_size = size.auto)
-
-    table.cell(info, 0, 6, 'Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 6, use_trendilo ? (trendilo_cdir == 1 ? 'LONG' : trendilo_cdir == -1 ? 'SHORT' : '—') : 'OFF',
+    table.cell(info, 0, 4, 'Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, 4, use_trendilo ? (trendilo_cdir == 1 ? 'LONG' : trendilo_cdir == -1 ? 'SHORT' : '—') : 'OFF',
                text_color = use_trendilo ? (trendilo_cdir == 1 ? LONG_C : trendilo_cdir == -1 ? SHORT_C : NEUTRAL_C) : TABLE_TEXT_C, text_size = size.auto)
