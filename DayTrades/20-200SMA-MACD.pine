@@ -4,7 +4,7 @@
 //Viewers are encouraged to consult qualified professionals before making decisions based on the material presented. While every effort is made to ensure accuracy, the creator makes no guarantees regarding completeness, reliability, or applicability to individual circumstances.
 
 //@version=6
-indicator('50/200 SMA + MACD', overlay = true)
+indicator('20/200 SMA + MACD', overlay = true)
 
 // ═══════════════════════════════════════════════════════════
 // COLOR CONSTANTS
@@ -13,7 +13,7 @@ const color LONG_C = #22c55e   // bullish / up-trend
 const color SHORT_C = #ef4444   // bearish / down-trend
 const color NEUTRAL_C = color.gray
 const color LONG_TERM_SMA_C = color.red // 200 SMA
-const color MID_TERM_SMA_C = #f59e0b // 50 SMA
+const color MID_TERM_SMA_C = #f59e0b // 20 SMA
 const color TABLE_BG_C = #0f172a   // info table background
 const color TABLE_TEXT_C = color.gray // info table labels
 
@@ -22,7 +22,7 @@ const color TABLE_TEXT_C = color.gray // info table labels
 // ═══════════════════════════════════════════════════════════
 
 // ── Moving Averages ─────────────────────────────────────────
-sma_mid_len = input.int(50, 'Mid SMA Length', minval = 1, group = 'Moving Averages')
+sma_mid_len = input.int(20, 'Mid SMA Length', minval = 1, group = 'Moving Averages')
 sma_long_len = input.int(200, 'Long SMA Length', minval = 1, group = 'Moving Averages')
 
 // ── MACD ────────────────────────────────────────────────────
@@ -45,7 +45,7 @@ trendilo_cblen = input.bool(false, 'Custom Band Length? (Else same as Lookback)'
 trendilo_blen = input.int(20, 'Custom Band Length', group = 'Trendilo (P4)')
 
 // ── Display ──────────────────────────────────────────────────
-show_mid_sma = input.bool(true, 'Show 50 SMA', group = 'Display')
+show_mid_sma = input.bool(true, 'Show 20 SMA', group = 'Display')
 show_long_sma = input.bool(true, 'Show 200 SMA', group = 'Display')
 show_bg = input.bool(true, 'Trend Background', group = 'Display')
 show_arrows = input.bool(true, 'Signal Arrows', group = 'Display')
@@ -70,13 +70,16 @@ svp_val_color = input.color(color.blue, 'VAL (Value Area Low)', group = 'Session
 
 svp_timezone = input.string('Australia/Sydney', 'Timezone', options = ['Australia/Sydney', 'Etc/GMT-10'], group = 'Session Volume Profile')
 
+use_svp_filter = input.bool(true, 'Use VAH/VAL in P2 logic', group = 'Session Volume Profile')
+svp_levels_source = input.string('Previous session', 'VAH/VAL Source', options = ['Previous session', 'Developing session'], group = 'Session Volume Profile')
+
 
 // ═══════════════════════════════════════════════════════════
 // CALCULATIONS
 // ═══════════════════════════════════════════════════════════
 
 // Simple Moving Averages (SMA).
-sma50 = ta.sma(close, sma_mid_len)
+sma20 = ta.sma(close, sma_mid_len)
 sma200 = ta.sma(close, sma_long_len)
 
 // @function    Calculates an EMA or SMA of a `source` series.
@@ -90,7 +93,6 @@ float maFast = ma(sourceInput, fastLenInput, oscTypeInput)
 float maSlow = ma(sourceInput, slowLenInput, oscTypeInput)
 float macd = maFast - maSlow
 float signal = ma(macd, sigLenInput, sigTypeInput)
-float hist = macd - signal
 
 // Trendilo (P4) directional filter
 float trendilo_pch = ta.change(trendilo_src, trendilo_smooth) / trendilo_src * 100
@@ -255,9 +257,51 @@ method svp_processAndRender(svp_VolumeProfileEngine this, int profileStartBar, i
                 this.vahLevelLabel := label.new(x = profileStartBar, y = valueAreaHighPrice, text = "VAH", xloc = xloc.bar_index, yloc = yloc.price, color = color.new(color.white, 100), textcolor = svp_vah_color, style = label.style_label_right, size = size.small)
                 this.valLevelLabel := label.new(x = profileStartBar, y = valueAreaLowPrice, text = "VAL", xloc = xloc.bar_index, yloc = yloc.price, color = color.new(color.white, 100), textcolor = svp_val_color, style = label.style_label_right, size = size.small)
 
+// @function    Computes VAH and VAL prices from the engine's stored bars
+//              (same distribution logic as the render, without drawing).
+method svp_getValueAreaPrices(svp_VolumeProfileEngine this) =>
+    float vahPrice = na
+    float valPrice = na
+    if this.historicalBars.size() > 0
+        volumeDistribution = array.new_float(svp_num_rows, 0)
+        for priceBar in this.historicalBars
+            startBucket = this.svp_calculatePriceBucket(priceBar.lowPrice)
+            endBucket = this.svp_calculatePriceBucket(priceBar.highPrice)
+            bucketsSpanned = endBucket - startBucket + 1
+            volumePerBucket = priceBar.volumeData / bucketsSpanned
+            for bucketIndex = startBucket to endBucket
+                volumeDistribution.set(bucketIndex, volumeDistribution.get(bucketIndex) + volumePerBucket)
+        if volumeDistribution.max() > 0
+            pocBucketIndex = svp_maxIndex(volumeDistribution)
+            totalProfileVolume = volumeDistribution.sum()
+            valueAreaThreshold = totalProfileVolume * svp_value_area / 100
+            currentValueAreaVolume = volumeDistribution.get(pocBucketIndex)
+            valueAreaHighBucket = pocBucketIndex
+            valueAreaLowBucket = pocBucketIndex
+            while currentValueAreaVolume < valueAreaThreshold
+                canExpandUp = valueAreaHighBucket < svp_num_rows - 1
+                canExpandDown = valueAreaLowBucket > 0
+                if not canExpandUp and not canExpandDown
+                    break
+                volumeAbove = canExpandUp ? volumeDistribution.get(valueAreaHighBucket + 1) : 0
+                volumeBelow = canExpandDown ? volumeDistribution.get(valueAreaLowBucket - 1) : 0
+                if volumeAbove >= volumeBelow and canExpandUp
+                    currentValueAreaVolume += volumeAbove
+                    valueAreaHighBucket += 1
+                else if canExpandDown
+                    currentValueAreaVolume += volumeBelow
+                    valueAreaLowBucket -= 1
+                else
+                    break
+            vahPrice := this.svp_getBucketCenterPrice(valueAreaHighBucket)
+            valPrice := this.svp_getBucketCenterPrice(valueAreaLowBucket)
+    [vahPrice, valPrice]
+
 var svp_VolumeProfileEngine svp_profileEngine = svp_VolumeProfileEngine.new().svp_initialize()
 var int svp_currentProfileStart = na
 var int svp_currentProfileEnd = na
+var float svp_prevVah = na // VAH of the last completed session
+var float svp_prevVal = na // VAL of the last completed session
 
 int svp_hr = hour(time, svp_timezone)
 int svp_min = minute(time, svp_timezone)
@@ -269,6 +313,9 @@ int svp_4hWindowStartPrev = int(math.floor(svp_minutesFromMidnightPrev / 240.0) 
 bool svp_new_session = svp_4hWindowStart != svp_4hWindowStartPrev
 
 if svp_new_session and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart) and not na(svp_currentProfileEnd)
+    [svp_finalVah, svp_finalVal] = svp_profileEngine.svp_getValueAreaPrices()
+    svp_prevVah := svp_finalVah
+    svp_prevVal := svp_finalVal
     svp_profileEngine.svp_processAndRender(svp_currentProfileStart, svp_currentProfileEnd)
     svp_profileEngine := svp_VolumeProfileEngine.new().svp_initialize()
     svp_currentProfileStart := bar_index
@@ -280,6 +327,13 @@ svp_PriceBar svp_currentBar = svp_PriceBar.new(high, low, nz(volume, 100))
 svp_profileEngine.svp_storePriceBar(svp_currentBar)
 svp_currentProfileEnd := bar_index
 
+// Developing (in-progress) session levels, recalculated each bar.
+[svp_devVah, svp_devVal] = svp_profileEngine.svp_getValueAreaPrices()
+
+// Active VAH/VAL for the P2 filter.
+float svp_vah = svp_levels_source == 'Developing session' ? svp_devVah : svp_prevVah
+float svp_val = svp_levels_source == 'Developing session' ? svp_devVal : svp_prevVal
+
 if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_currentProfileStart)
     svp_profileEngine.svp_processAndRender(svp_currentProfileStart, bar_index)
 
@@ -288,20 +342,24 @@ if barstate.islast and not na(svp_profileEngine.minProfilePrice) and not na(svp_
 // ENTRY LOGIC
 // ═══════════════════════════════════════════════════════════
 
-// P1 — Price above/below 200 SMA.
-p1_long = close > sma200 and close > sma50
-p1_short = close < sma200 and close < sma50
+// P1 — 20 SMA above/below 200 SMA.
+p1_long =  sma200 < sma20
+p1_short = sma200 > sma20
 
-// P3 — MACD histogram positive/negative.
-p3_long = hist > 0
-p3_short = hist < 0
+// P2 — Price outside the session value area (VAH/VAL).
+p2_long = not use_svp_filter or (not na(svp_vah) and close > svp_vah)
+p2_short = not use_svp_filter or (not na(svp_val) and close < svp_val)
+
+// P3 — MACD signal line above/below zero.
+p3_long = signal > 0
+p3_short = signal < 0
 
 // P4 — Trendilo directional confirmation.
-p4_long = not use_trendilo or trendilo_cdir == 1
-p4_short = not use_trendilo or trendilo_cdir == -1
+p4_long =  trendilo_cdir == 1
+p4_short =  trendilo_cdir == -1
 
-long_setup = p1_long and p3_long and p4_long
-short_setup = p1_short and p3_short and p4_short
+long_setup = p1_long and p2_long and p3_long and p4_long
+short_setup = p1_short and p2_short and p3_short and p4_short
 
 long_signal = long_setup
 short_signal = short_setup
@@ -323,7 +381,7 @@ bar_color = close > sma200 ? color.new(LONG_C, 0)
 barcolor(show_barcolor ? bar_color : na, title = 'SMA Bar Color')
 
 // Moving averages: clean, thin lines.
-plot(show_mid_sma ? sma50 : na, title = '50 SMA', color = color.new(MID_TERM_SMA_C, 0), linewidth = 2)
+plot(show_mid_sma ? sma20 : na, title = '20 SMA', color = color.new(MID_TERM_SMA_C, 0), linewidth = 2)
 plot(show_long_sma ? sma200 : na, title = '200 SMA', color = color.new(LONG_TERM_SMA_C, 0), linewidth = 3)
 
 // Signal arrows with text labels on the triggering candle.
@@ -354,31 +412,44 @@ alertcondition(long_signal or short_signal, title = 'SMA+MACD Any', message = '2
 // INFO TABLE  (bottom-right)
 // ═══════════════════════════════════════════════════════════
 
-var table info = table.new(position.bottom_right, 2, 6,
+var table info = table.new(position.bottom_right, 3, 5,
      bgcolor = color.new(TABLE_BG_C, 30),
      frame_width = 0)
+
+// Helper: writes one condition row (Long / Short / Neutral state + value).
+table_row(int row, string label, bool isLong, bool isShort, string value) =>
+    table.cell(info, 0, row, label, text_color = TABLE_TEXT_C, text_size = size.auto)
+    table.cell(info, 1, row, isLong ? 'LONG' : isShort ? 'SHORT' : '—',
+               text_color = isLong ? LONG_C : isShort ? SHORT_C : NEUTRAL_C, text_size = size.auto)
+    table.cell(info, 2, row, value, text_color = TABLE_TEXT_C, text_size = size.auto)
 
 if barstate.islast and show_table
     table.cell(info, 0, 0, 'Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
     table.cell(info, 1, 0, long_setup ? 'LONG' : short_setup ? 'SHORT' : '—',
                text_color = long_setup ? LONG_C : short_setup ? SHORT_C : NEUTRAL_C, text_size = size.auto)
+    table.cell(info, 2, 0, 'P1–P4', text_color = TABLE_TEXT_C, text_size = size.auto)
 
-    table.cell(info, 0, 1, 'Close vs 200', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 1, str.tostring(close - sma200, format.mintick),
-               text_color = close >= sma200 ? LONG_C : SHORT_C, text_size = size.auto)
+    // P1 — 20/200 SMA relationship.
+    table_row(1, 'P1 20/200 SMA', p1_long, p1_short, str.tostring(sma20 - sma200, format.mintick))
 
-    table.cell(info, 0, 2, 'MACD Hist', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 2, str.tostring(hist, format.mintick),
-               text_color = hist >= 0 ? LONG_C : SHORT_C, text_size = size.auto)
+    // P2 — Close vs session VAH/VAL (disabled shows OFF).
+    p2_state_long = use_svp_filter and not na(svp_vah) and close > svp_vah
+    p2_state_short = use_svp_filter and not na(svp_val) and close < svp_val
+    if use_svp_filter
+        table_row(2, 'P2 VAH/VAL', p2_state_long, p2_state_short,
+                  na(svp_vah) or na(svp_val) ? 'n/a' : str.tostring(close - svp_vah, format.mintick) + ' / ' + str.tostring(close - svp_val, format.mintick))
+    else
+        table.cell(info, 0, 2, 'P2 VAH/VAL', text_color = TABLE_TEXT_C, text_size = size.auto)
+        table.cell(info, 1, 2, 'OFF', text_color = NEUTRAL_C, text_size = size.auto)
+        table.cell(info, 2, 2, '—', text_color = TABLE_TEXT_C, text_size = size.auto)
 
-    table.cell(info, 0, 3, 'MACD vs Signal', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 3, str.tostring(macd - signal, format.mintick),
-               text_color = macd >= signal ? LONG_C : SHORT_C, text_size = size.auto)
+    // P3 — MACD signal line vs zero.
+    table_row(3, 'P3 MACD', p3_long, p3_short, str.tostring(signal, format.mintick))
 
-    table.cell(info, 0, 4, 'Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 4, use_trendilo ? (trendilo_cdir == 1 ? 'LONG' : trendilo_cdir == -1 ? 'SHORT' : '—') : 'OFF',
-               text_color = use_trendilo ? (trendilo_cdir == 1 ? LONG_C : trendilo_cdir == -1 ? SHORT_C : NEUTRAL_C) : TABLE_TEXT_C, text_size = size.auto)
-
-    table.cell(info, 0, 5, 'Close vs 50', text_color = TABLE_TEXT_C, text_size = size.auto)
-    table.cell(info, 1, 5, str.tostring(close - sma50, format.mintick),
-               text_color = close >= sma50 ? LONG_C : SHORT_C, text_size = size.auto)
+    // P4 — Trendilo direction (disabled shows OFF).
+    if use_trendilo
+        table_row(4, 'P4 Trendilo', p4_long, p4_short, str.tostring(trendilo_avpch, '#.##'))
+    else
+        table.cell(info, 0, 4, 'P4 Trendilo', text_color = TABLE_TEXT_C, text_size = size.auto)
+        table.cell(info, 1, 4, 'OFF', text_color = NEUTRAL_C, text_size = size.auto)
+        table.cell(info, 2, 4, '—', text_color = TABLE_TEXT_C, text_size = size.auto)
